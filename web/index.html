@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0818">
+<meta name="color-scheme" content="dark">
+<title>ROXANA XD</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app" data-state="idle">
+
+  <header class="top">
+    <div class="orb" aria-hidden="true">
+      <svg viewBox="0 0 64 64" width="46" height="46">
+        <defs>
+          <radialGradient id="g1" cx="35%" cy="30%" r="80%">
+            <stop offset="0" stop-color="#ffd6f0"/><stop offset=".35" stop-color="#ff6fae"/><stop offset=".75" stop-color="#6c4dff"/><stop offset="1" stop-color="#1b1147"/>
+          </radialGradient>
+        </defs>
+        <circle cx="32" cy="32" r="21" fill="url(#g1)"/>
+        <path d="M18 34c5-9 23-9 28 0" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <span class="ring"></span>
+    </div>
+    <div class="who">
+      <h1>ROXANA <span class="xd">XD</span></h1>
+      <p id="statusLine">Sin configurar</p>
+    </div>
+    <span class="chip chip-mock" title="Las respuestas vienen de un proveedor simulado, no de un modelo real">PRUEBA · SIMULADO</span>
+  </header>
+
+  <main>
+    <!-- CHAT -->
+    <section id="view-chat" class="view active" aria-label="Chat">
+      <div id="setupBanner" class="banner" hidden>
+        <span>Falta configurar el puente (servidor y token).</span>
+        <button class="btn small" data-go="puente">Configurar</button>
+      </div>
+      <div id="messages" class="messages" role="log" aria-live="polite"></div>
+      <div id="typing" class="typing" hidden><i></i><i></i><i></i></div>
+      <form id="composer" class="composer" autocomplete="off">
+        <textarea id="input" rows="1" maxlength="1000" placeholder="Escríbele a ROXANA…" enterkeyhint="send" aria-label="Mensaje"></textarea>
+        <button type="button" id="stopBtn" class="icon-btn stop" hidden aria-label="Detener">
+          <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+        </button>
+        <button type="submit" id="sendBtn" class="icon-btn send" aria-label="Enviar">
+          <svg viewBox="0 0 24 24"><path d="M4 12 20 4l-4 16-4.5-6.5L4 12Zm7.5 1.5L20 4"/></svg>
+        </button>
+      </form>
+    </section>
+
+    <!-- AVISOS -->
+    <section id="view-avisos" class="view" aria-label="Avisos">
+      <div class="panel">
+        <h2>Avisos</h2>
+        <p class="muted">Lectura de notificaciones del teléfono, solo de las apps que tú autorices, con filtro antirrepetición y un interruptor para apagarla.</p>
+        <div class="card locked">
+          <div class="row"><strong>Notificaciones y WhatsApp</strong><span class="chip chip-todo">H4 · NO IMPLEMENTADO</span></div>
+          <p class="muted small">Se construye después de probar el chat, las integraciones y MacroDroid. Necesita tu permiso de Android y pruebas físicas en el Samsung.</p>
+          <label class="switch disabled"><input type="checkbox" disabled><span></span><em>Leer notificaciones</em></label>
+        </div>
+        <div class="card locked">
+          <div class="row"><strong>Silencio y repetición</strong><span class="chip chip-todo">H4 · NO IMPLEMENTADO</span></div>
+          <p class="muted small">Un aviso ya leído no se repite; podrás silenciar por app y por horario.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- PROYECTOS -->
+    <section id="view-proyectos" class="view" aria-label="Proyectos">
+      <div class="panel">
+        <h2>Proyectos</h2>
+        <p class="muted">Consultas autorizadas a Drive y GitHub, y mensajes con el Buzón. Con permisos mínimos y solo la carpeta de ROXANA.</p>
+        <div class="card locked">
+          <div class="row"><strong>Google Drive</strong><span class="chip chip-todo">H3 · NO IMPLEMENTADO</span></div>
+          <p class="muted small">Solo lectura de la carpeta de ROXANA. Ningún documento personal sale a servicios externos sin tu permiso.</p>
+        </div>
+        <div class="card locked">
+          <div class="row"><strong>GitHub</strong><span class="chip chip-todo">H3 · NO IMPLEMENTADO</span></div>
+          <p class="muted small">Lectura de tus repositorios aprobados.</p>
+        </div>
+        <div class="card locked">
+          <div class="row"><strong>Buzón Privado</strong><span class="chip chip-todo">H3 · NO IMPLEMENTADO</span></div>
+          <p class="muted small">Leer y escribir mensajes con para / de / fecha / asunto / id / estado, con acuse verificable.</p>
+        </div>
+        <div class="card locked">
+          <div class="row"><strong>MacroDroid</strong><span class="chip chip-todo">H3 · NO IMPLEMENTADO</span></div>
+          <p class="muted small">Solo acciones de una lista blanca, con tu confirmación, registro del resultado y botón de detener. Primera prueba: una notificación local inofensiva.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- PUENTE -->
+    <section id="view-puente" class="view" aria-label="Puente">
+      <div class="panel">
+        <h2>Puente</h2>
+        <p class="muted">Conexión entre la app y el servidor. El secreto real vive solo en el servidor; aquí solo guardas el token de acceso de este teléfono.</p>
+
+        <div class="card">
+          <label class="field"><span>Dirección del servidor</span>
+            <input id="baseUrl" type="url" inputmode="url" placeholder="(vacío = el mismo sitio de esta página)" autocapitalize="off" spellcheck="false">
+          </label>
+          <label class="field"><span>Token de acceso</span>
+            <input id="token" type="password" placeholder="Pega aquí el token" autocapitalize="off" spellcheck="false" autocomplete="off">
+          </label>
+          <div class="btns">
+            <button id="saveBtn" class="btn primary">Guardar</button>
+            <button id="testBtn" class="btn">Probar conexión</button>
+            <button id="forgetBtn" class="btn ghost">Olvidar token</button>
+          </div>
+          <p id="testResult" class="muted small" role="status"></p>
+        </div>
+
+        <div class="card">
+          <div class="row"><strong>Esta sesión</strong></div>
+          <div class="stats">
+            <div><b id="stSent">0</b><span>enviados</span></div>
+            <div><b id="stOk">0</b><span>respondidos</span></div>
+            <div><b id="stErr">0</b><span>con error</span></div>
+          </div>
+          <button id="clearBtn" class="btn ghost small">Borrar conversación de este teléfono</button>
+        </div>
+
+        <div class="card">
+          <div class="row"><strong>Estado de las funciones</strong></div>
+          <ul class="status-list">
+            <li><span>Chat de texto + servidor + proveedor simulado</span><span class="chip chip-impl">IMPLEMENTADO</span></li>
+            <li><span>Autenticación, reintentos, límite, sin duplicados</span><span class="chip chip-impl">IMPLEMENTADO</span></li>
+            <li><span>Pruebas automáticas del puente</span><span class="chip chip-ok">PROBADO (automático)</span></li>
+            <li><span>Prueba en el Samsung</span><span class="chip chip-todo">PENDIENTE</span></li>
+            <li><span>IA real (capa gratuita)</span><span class="chip chip-todo">H2 · ACEPTADO</span></li>
+            <li><span>Drive, GitHub, Buzón, MacroDroid</span><span class="chip chip-todo">H3 · ACEPTADO</span></li>
+            <li><span>Notificaciones y voz</span><span class="chip chip-todo">H4 · ACEPTADO</span></li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <div class="row"><strong>Registro local</strong><span class="muted small">sin contenido de mensajes</span></div>
+          <ol id="log" class="log"></ol>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabs" aria-label="Secciones">
+    <button class="tab active" data-go="chat" aria-label="Chat">
+      <svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5Z"/></svg><span>Chat</span>
+    </button>
+    <button class="tab" data-go="avisos" aria-label="Avisos">
+      <svg viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 1 1 12 0v6l1.5 2h-15L6 17Zm4 3a2 2 0 0 0 4 0"/></svg><span>Avisos</span>
+    </button>
+    <button class="tab" data-go="proyectos" aria-label="Proyectos">
+      <svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3V7Z"/></svg><span>Proyectos</span>
+    </button>
+    <button class="tab" data-go="puente" aria-label="Puente">
+      <svg viewBox="0 0 24 24"><path d="M3 16c3-8 15-8 18 0M7 16v-4m10 4v-4M3 18h18"/></svg><span>Puente</span>
+    </button>
+  </nav>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

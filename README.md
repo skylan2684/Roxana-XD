@@ -9,6 +9,8 @@ ROXANA es una IA personal de Pinol: una amiga y compañera digital propia, con i
 - [docs/PLAN.md](docs/PLAN.md): fases y orden de trabajo.
 - [docs/IDENTIDAD.md](docs/IDENTIDAD.md): quién es ROXANA y cómo habla.
 - [docs/DECISIONES.md](docs/DECISIONES.md): decisiones tomadas y pendientes.
+- [docs/H0-AUDITORIA.md](docs/H0-AUDITORIA.md): auditoría de viabilidad (qué es real, prototipo o imposible).
+- [docs/H1-PUENTE.md](docs/H1-PUENTE.md): puente de texto con proveedor simulado y sus pruebas.
 
 ## Reglas de trabajo
 
