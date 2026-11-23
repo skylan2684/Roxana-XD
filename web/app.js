@@ -207,7 +207,10 @@ $("#forgetBtn").addEventListener("click", () => {
 });
 $("#testBtn").addEventListener("click", async () => {
   store.set("rxd.base", $("#baseUrl").value.trim());
+  if ($("#token").value.trim()) store.set("rxd.token", $("#token").value.trim());
   rebuildClient();
+  setState("idle", idleLine());
+  render();
   $("#testResult").textContent = "Probando…";
   const h = await client.health();
   if (!h?.ok) { $("#testResult").textContent = "No hay respuesta del servidor."; log("prueba de conexión: sin respuesta", true); return; }

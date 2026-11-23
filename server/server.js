@@ -195,6 +195,8 @@ export function createBridgeServer({
         if (req.method === "OPTIONS") {
           if (!origin || !allowedOrigins.includes(origin)) return send(res, 403, { error: "CORS" });
           res.writeHead(204, {
+            "Access-Control-Allow-Origin": origin,
+            Vary: "Origin",
             "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
             "Access-Control-Allow-Headers": "Authorization, Content-Type",
             "Access-Control-Max-Age": "600",
