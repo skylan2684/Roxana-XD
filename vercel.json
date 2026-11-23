@@ -1,5 +1,6 @@
 {
   "outputDirectory": "web",
   "buildCommand": "",
-  "installCommand": ""
+  "installCommand": "",
+  "functions": { "api/*.js": { "maxDuration": 30 } }
 }

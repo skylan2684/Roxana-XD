@@ -4,7 +4,7 @@
 export class BridgeError extends Error {
   constructor(code, message) {
     super(message || code);
-    this.code = code; // NO_TOKEN | AUTH | BAD_REQUEST | RATE_LIMIT | TIMEOUT | OFFLINE | SERVER | ABORTED
+    this.code = code; // NO_TOKEN | AUTH | BAD_REQUEST | RATE_LIMIT | QUOTA | TIMEOUT | OFFLINE | SERVER | ABORTED
   }
 }
 
@@ -18,8 +18,8 @@ export function createBridgeClient({
   baseUrl = "",
   getToken,
   fetchImpl = (...a) => globalThis.fetch(...a),
-  timeoutMs = 8000,
-  maxAttempts = 4,
+  timeoutMs = 22000,
+  maxAttempts = 3,
   backoffMs = 500,
   maxRetryAfterMs = 15000,
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -89,6 +89,7 @@ export function createBridgeClient({
           return { ...r.body, attempts: attempt, key };
         }
         if (r.status === 401) throw new BridgeError("AUTH", "Token incorrecto");
+        if (r.status === 503 && r.body?.error === "PROVIDER_QUOTA") throw new BridgeError("QUOTA", "Se acabó el cupo gratuito");
         if (r.status === 400 || r.status === 413) throw new BridgeError("BAD_REQUEST", "Mensaje no válido");
         const retryable = r.status === 429 || r.status >= 500;
         last = new BridgeError(r.status === 429 ? "RATE_LIMIT" : r.status === 504 ? "TIMEOUT" : "SERVER", `HTTP ${r.status}`);

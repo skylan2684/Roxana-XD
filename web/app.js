@@ -22,6 +22,7 @@ const ERRORES = {
   AUTH: "El servidor no aceptó el token.",
   BAD_REQUEST: "El mensaje no es válido (vacío o muy largo).",
   RATE_LIMIT: "Demasiados mensajes seguidos. Espera un momento.",
+  QUOTA: "Se acabó el cupo gratuito de la IA por ahora. Prueba más tarde.",
   TIMEOUT: "El servidor tardó demasiado en responder.",
   OFFLINE: "Sin conexión con el servidor.",
   SERVER: "El servidor tuvo un problema.",
@@ -63,6 +64,12 @@ function idleLine() {
   return needsSetup() ? "Sin configurar" : "Listo · respuestas simuladas";
 }
 
+function setChip(mock, provider) {
+  const c = document.querySelector(".chip-mock");
+  c.textContent = mock ? "PRUEBA · SIMULADO" : `${String(provider || "IA").toUpperCase()} · GRATIS`;
+  c.title = mock ? "Las respuestas vienen de un proveedor simulado, no de un modelo real" : "IA real en capa gratuita: el proveedor puede usar estos mensajes para mejorar sus modelos";
+}
+
 // ── Registro local (sin contenido) ──
 function log(text, err = false) {
   const li = document.createElement("li");
@@ -101,8 +108,8 @@ function render() {
     if (m.role === "her") {
       const t = document.createElement("span");
       t.className = "tag-mock";
-      t.textContent = m.mock ? "SIMULADO" : "";
-      if (m.mock) meta.append(t);
+      t.textContent = m.mock ? "SIMULADO" : String(m.provider || "IA").toUpperCase();
+      meta.append(t);
       meta.append(hora);
     } else if (m.status === "failed") {
       meta.append(m.error || "No se pudo enviar");
@@ -142,9 +149,10 @@ async function deliver(msg) {
   try {
     const r = await client.send(msg.text, { key: msg.key });
     msg.status = "sent";
-    messages.push({ role: "her", text: r.reply, at: Date.now(), mock: r.mock !== false });
+    messages.push({ role: "her", text: r.reply, at: Date.now(), mock: r.mock !== false, provider: r.provider });
+    setChip(r.mock !== false, r.provider);
     stats.ok++;
-    setState("ok", "Conectado · respuestas simuladas");
+    setState("ok", r.mock !== false ? "Conectado · respuestas simuladas" : `Conectado · IA real (${r.provider})`);
     log(`respuesta recibida${r.attempts > 1 ? ` tras ${r.attempts} intentos` : ""}${r.duplicate ? " (reenvío sin duplicar)" : ""}`);
   } catch (e) {
     msg.status = "failed";
@@ -214,7 +222,8 @@ $("#testBtn").addEventListener("click", async () => {
   $("#testResult").textContent = "Probando…";
   const h = await client.health();
   if (!h?.ok) { $("#testResult").textContent = "No hay respuesta del servidor."; log("prueba de conexión: sin respuesta", true); return; }
-  $("#testResult").textContent = `Servidor activo · proveedor: ${h.provider}${h.mock ? " (SIMULADO, no es un modelo real)" : ""}.`;
+  setChip(h.mock, h.provider);
+  $("#testResult").textContent = `Servidor activo · proveedor: ${h.provider}${h.mock ? " (SIMULADO, no es un modelo real)" : " (IA real, capa gratuita)"}.`;
   log("prueba de conexión: ok");
 });
 $("#clearBtn").addEventListener("click", () => {

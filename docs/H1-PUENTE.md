@@ -63,3 +63,12 @@ Nota: la orden pedía mantener el diseño de Sol. No hay diseño previo en el re
 - Verificado: `GET /api/health` responde 200 desde Vercel. El envío de mensajes (POST) en Vercel se prueba con la APK.
 - Límite conocido: la protección contra duplicados y el límite de peticiones viven en memoria de cada instancia; en una función sin estado pueden reiniciarse. Aceptable para el mock.
 - La APK trae esta dirección por defecto; el token se pega a mano en la pestaña Puente.
+
+## H2 — IA real con capa gratuita (Gemini)
+
+- `server/gemini-provider.js`: llama a Gemini con la clave solo en el servidor (variable `GEMINI_API_KEY`, encabezado `x-goog-api-key`, nunca en URL ni registros). Sin la variable, el servidor sigue con el proveedor simulado.
+- Modelo configurable con `GEMINI_MODEL` (por defecto `gemini-2.5-flash`; los nombres y cuotas gratuitas cambian: verificar el día de la prueba).
+- Tope propio por día (`DAILY_CAP`, 150 por defecto) para no acercarse a los límites gratuitos; cupo agotado → mensaje claro y sin reintentos.
+- Una sola vuelta de conversación por ahora (no recuerda mensajes anteriores): la memoria llega en una fase posterior.
+- Privacidad: en la capa gratuita el proveedor puede usar los mensajes para mejorar sus modelos. No enviar datos privados de terceros ni documentos. La app muestra «GEMINI · GRATIS» cuando la respuesta es real.
+- 7 pruebas nuevas (clave en encabezado, errores 429/500/vacío, tiempo agotado, tope diario, fábrica, cupo, clave ausente de respuestas y registros). Estado: IMPLEMENTADO y probado con simulaciones; falta la prueba con la clave real.
