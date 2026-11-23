@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.donpinol.roxanaxd'
+    compileSdk 34
+
+    defaultConfig {
+        // Paquete SEPARADO de cualquier versión real: es una APK de prueba (H1).
+        applicationId 'com.donpinol.roxanaxd.h1'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0-h1'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    // La app web (carpeta /web del repositorio) se empaqueta dentro de la APK sin copiarla.
+    sourceSets {
+        main {
+            assets.srcDirs = ['../../web']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Sin dependencias extra: solo Activity + WebView del sistema.
+}

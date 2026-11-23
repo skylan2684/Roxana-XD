@@ -151,6 +151,21 @@ test("arranque sin token falla", () => {
   assert.throws(() => createBridgeServer({ token: "" }));
 });
 
+test("CORS: la APK (origen appassets) puede hacer preflight y recibir la respuesta; otros orígenes no", async () => {
+  const s = await start();
+  const apk = "https://appassets.androidplatform.net";
+  const ok = await fetch(`${s.url}/api/chat`, { method: "OPTIONS", headers: { Origin: apk, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,content-type" } });
+  assert.equal(ok.status, 204);
+  assert.equal(ok.headers.get("access-control-allow-origin"), apk);
+  assert.match(ok.headers.get("access-control-allow-headers"), /Authorization/);
+  const bad = await fetch(`${s.url}/api/chat`, { method: "OPTIONS", headers: { Origin: "https://malo.example", "Access-Control-Request-Method": "POST" } });
+  assert.equal(bad.status, 403);
+  assert.equal(bad.headers.get("access-control-allow-origin"), null);
+  const real = await fetch(`${s.url}/api/health`, { headers: { Origin: apk } });
+  assert.equal(real.headers.get("access-control-allow-origin"), apk);
+  await s.close();
+});
+
 // ───────── Cliente (con fetch simulado) ─────────
 
 const resp = (status, body, headers = {}) => ({ status, ok: status < 300, headers: { get: (h) => headers[h] ?? null }, json: async () => body });

@@ -53,7 +53,7 @@ function setState(state, line) {
   $("#statusLine").textContent = line;
 }
 function idleLine() {
-  return store.get("rxd.token") ? "Listo · respuestas simuladas" : "Sin configurar";
+  return needsSetup() ? "Sin configurar" : "Listo · respuestas simuladas";
 }
 
 // ── Registro local (sin contenido) ──
@@ -64,6 +64,12 @@ function log(text, err = false) {
   const ol = $("#log");
   ol.prepend(li);
   while (ol.children.length > 30) ol.lastChild.remove();
+}
+
+// En la APK la página se sirve desde el propio teléfono: hace falta la dirección del servidor.
+const IN_APK = location.hostname === "appassets.androidplatform.net";
+function needsSetup() {
+  return !store.get("rxd.token") || (IN_APK && !store.get("rxd.base"));
 }
 
 // ── Chat ──
@@ -110,7 +116,7 @@ function render() {
     box.append(d);
   }
   box.scrollTop = box.scrollHeight;
-  $("#setupBanner").hidden = Boolean(store.get("rxd.token"));
+  $("#setupBanner").hidden = !needsSetup();
 }
 
 function setBusy(on) {

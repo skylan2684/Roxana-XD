@@ -50,6 +50,7 @@ export function createBridgeServer({
   rateWindowMs = 60_000,
   authFailLimit = 10,
   idempotencyTtlMs = 10 * 60_000,
+  allowedOrigins = ["https://appassets.androidplatform.net"], // origen de la APK (WebView)
   now = Date.now,
   log = () => {},
 } = {}) {
@@ -178,6 +179,22 @@ export function createBridgeServer({
   const server = http.createServer(async (req, res) => {
     try {
       const { pathname } = new URL(req.url, "http://x");
+      if (pathname.startsWith("/api/")) {
+        const origin = req.headers.origin;
+        if (origin && allowedOrigins.includes(origin)) {
+          res.setHeader("Access-Control-Allow-Origin", origin);
+          res.setHeader("Vary", "Origin");
+        }
+        if (req.method === "OPTIONS") {
+          if (!origin || !allowedOrigins.includes(origin)) return send(res, 403, { error: "CORS" });
+          res.writeHead(204, {
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Authorization, Content-Type",
+            "Access-Control-Max-Age": "600",
+          });
+          return res.end();
+        }
+      }
       if (req.method === "GET" && pathname === "/api/health") {
         return send(res, 200, { ok: true, provider: provider.name, mock: !provider.real });
       }

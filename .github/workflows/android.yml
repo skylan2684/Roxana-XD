@@ -1,0 +1,43 @@
+name: APK de prueba
+on:
+  push:
+    branches: ["iris/**"]
+    paths: ["android/**", "web/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # solo para publicar la APK como "pre-release" cuando se lanza a mano
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Compilar APK de depuración
+        run: gradle -p android assembleDebug --no-daemon --stacktrace
+      - name: Preparar archivo
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/roxana-xd-h1-prueba.apk
+          sha256sum out/roxana-xd-h1-prueba.apk | tee out/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: roxana-xd-h1-prueba-apk
+          path: out/
+      - name: Publicar como pre-release (solo manual)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="apk-h1-prueba-${{ github.run_number }}"
+          gh release create "$TAG" out/roxana-xd-h1-prueba.apk out/SHA256.txt \
+            --prerelease --target "${{ github.sha }}" \
+            --title "APK de prueba H1 (#${{ github.run_number }})" \
+            --notes "APK experimental firmada con llave de depuración. Respuestas SIMULADAS. No es la versión definitiva."
