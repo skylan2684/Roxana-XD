@@ -162,6 +162,7 @@ export function createBridgeServer({
     } catch (e) {
       log({ ev: "chat_fail", code: e.code || "PROVIDER_ERROR" });
       if (e.code === "PROVIDER_TIMEOUT") return send(res, 504, { error: "PROVIDER_TIMEOUT" });
+      if (e.code === "PROVIDER_QUOTA") return send(res, 503, { error: "PROVIDER_QUOTA" });
       return send(res, 502, { error: "PROVIDER_ERROR" });
     }
   }
