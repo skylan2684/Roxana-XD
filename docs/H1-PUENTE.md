@@ -55,3 +55,11 @@ Nota: la orden pedía mantener el diseño de Sol. No hay diseño previo en el re
 - El servidor guarda la caché de idempotencia en memoria: se pierde al reiniciar (aceptable en H1).
 - Aún no hay despliegue; falta decidir el hosting (ver H0).
 - Costo real: **US$0**.
+
+## Alojamiento (23-11-2026)
+
+- Servidor del puente desplegado en Vercel (plan gratuito): https://roxana-xd.vercel.app — proyecto `roxana-xd`, equipo de Pinol. El token vive solo en la variable de entorno `ROXANA_TOKEN` (tipo sensible); no está en el repositorio.
+- Despliegue hecho subiendo archivos (Vercel aún no tiene permiso de GitHub sobre este repositorio privado). Para publicar cambios hay que volver a desplegar; para que se despliegue solo, Pinol debe dar acceso a Vercel a este repositorio.
+- Verificado: `GET /api/health` responde 200 desde Vercel. El envío de mensajes (POST) en Vercel se prueba con la APK.
+- Límite conocido: la protección contra duplicados y el límite de peticiones viven en memoria de cada instancia; en una función sin estado pueden reiniciarse. Aceptable para el mock.
+- La APK trae esta dirección por defecto; el token se pega a mano en la pestaña Puente.
