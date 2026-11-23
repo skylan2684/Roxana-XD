@@ -10,6 +10,13 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch {} },
 };
 
+// En la APK la página se sirve desde el propio teléfono: el servidor es otro sitio.
+const IN_APK = location.hostname === "appassets.androidplatform.net";
+const DEFAULT_BASE = "https://roxana-xd.vercel.app"; // dirección pública (no es un secreto)
+function currentBase() {
+  return (store.get("rxd.base", "") || (IN_APK ? DEFAULT_BASE : "")).replace(/\/+$/, "");
+}
+
 const ERRORES = {
   NO_TOKEN: "Falta el token del puente.",
   AUTH: "El servidor no aceptó el token.",
@@ -28,7 +35,7 @@ const stats = { sent: 0, ok: 0, err: 0 };
 let busy = false;
 
 const client = createBridgeClient({
-  baseUrl: store.get("rxd.base", "").replace(/\/+$/, ""),
+  baseUrl: currentBase(),
   getToken: () => store.get("rxd.token", ""),
   onStatus: ({ state, attempt }) => {
     if (state === "sending") setState("sending", "Enviando…");
@@ -38,7 +45,7 @@ const client = createBridgeClient({
 function rebuildClient() {
   // el cliente toma baseUrl al crearse; lo recreamos al guardar la configuración
   Object.assign(client, createBridgeClient({
-    baseUrl: store.get("rxd.base", "").replace(/\/+$/, ""),
+    baseUrl: currentBase(),
     getToken: () => store.get("rxd.token", ""),
     onStatus: ({ state, attempt }) => {
       if (state === "sending") setState("sending", "Enviando…");
@@ -66,10 +73,8 @@ function log(text, err = false) {
   while (ol.children.length > 30) ol.lastChild.remove();
 }
 
-// En la APK la página se sirve desde el propio teléfono: hace falta la dirección del servidor.
-const IN_APK = location.hostname === "appassets.androidplatform.net";
 function needsSetup() {
-  return !store.get("rxd.token") || (IN_APK && !store.get("rxd.base"));
+  return !store.get("rxd.token") || (IN_APK && !currentBase());
 }
 
 // ── Chat ──
@@ -182,6 +187,7 @@ function refreshStats() {
   $("#stSent").textContent = stats.sent; $("#stOk").textContent = stats.ok; $("#stErr").textContent = stats.err;
 }
 $("#baseUrl").value = store.get("rxd.base", "");
+$("#baseUrl").placeholder = IN_APK ? DEFAULT_BASE : "(vacío = el mismo sitio de esta página)";
 $("#token").value = store.get("rxd.token", "");
 
 $("#saveBtn").addEventListener("click", () => {
@@ -201,7 +207,10 @@ $("#forgetBtn").addEventListener("click", () => {
 });
 $("#testBtn").addEventListener("click", async () => {
   store.set("rxd.base", $("#baseUrl").value.trim());
+  if ($("#token").value.trim()) store.set("rxd.token", $("#token").value.trim());
   rebuildClient();
+  setState("idle", idleLine());
+  render();
   $("#testResult").textContent = "Probando…";
   const h = await client.health();
   if (!h?.ok) { $("#testResult").textContent = "No hay respuesta del servidor."; log("prueba de conexión: sin respuesta", true); return; }

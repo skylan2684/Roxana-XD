@@ -67,6 +67,12 @@ export function createBridgeServer({
   };
 
   function readBody(req) {
+    // En Vercel el cuerpo puede venir ya leído en req.body.
+    if (req.body !== undefined) {
+      const raw = typeof req.body === "string" ? req.body : Buffer.isBuffer(req.body) ? req.body.toString("utf8") : JSON.stringify(req.body);
+      if (raw.length > MAX_BODY) return Promise.reject(Object.assign(new Error("body"), { code: "TOO_BIG" }));
+      return Promise.resolve(raw);
+    }
     return new Promise((resolve, reject) => {
       let size = 0;
       const chunks = [];
@@ -105,7 +111,8 @@ export function createBridgeServer({
 
   async function handleChat(req, res) {
     stats.requests++;
-    const ip = req.socket.remoteAddress || "?";
+    const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+    const ip = fwd || req.socket.remoteAddress || "?";
 
     // 1) Autenticación (antes de leer o procesar nada)
     const m = /^Bearer (.+)$/.exec(req.headers.authorization || "");
@@ -188,6 +195,8 @@ export function createBridgeServer({
         if (req.method === "OPTIONS") {
           if (!origin || !allowedOrigins.includes(origin)) return send(res, 403, { error: "CORS" });
           res.writeHead(204, {
+            "Access-Control-Allow-Origin": origin,
+            Vary: "Origin",
             "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
             "Access-Control-Allow-Headers": "Authorization, Content-Type",
             "Access-Control-Max-Age": "600",
