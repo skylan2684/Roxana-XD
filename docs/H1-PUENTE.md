@@ -1,0 +1,57 @@
+# H1 — Puente de texto con proveedor simulado (costo US$0)
+
+Estado: **IMPLEMENTADO y PROBADO con pruebas automáticas.** **NO probado en el Samsung.** El proveedor es un **mock**: no es un modelo de IA.
+
+## Qué hay
+
+- `server/` — servidor Node sin dependencias: `POST /api/chat`, `GET /api/health`, y sirve la app.
+- `web/` — app PWA (chat, Avisos, Proyectos, Puente) y `bridge-client.js` (cliente con tiempo de espera, reintentos y detener).
+- `test/bridge.test.js` — 23 pruebas.
+
+## Cómo probarlo (en una computadora o servidor con Node ≥ 20)
+
+```
+ROXANA_TOKEN=pon-un-token-largo npm start
+# abrir http://localhost:8787 → pestaña Puente → pegar el token → Guardar → Chat
+npm test
+```
+
+## Criterios verificables y resultado
+
+| Criterio | Prueba |
+|---|---|
+| Sin token → 401, proveedor no se llama | ✔ automática |
+| Token inválido → 401, proveedor no se llama | ✔ automática |
+| Fuerza bruta de tokens → 429 + Retry-After | ✔ automática |
+| Token válido → respuesta marcada `mock: true` | ✔ automática |
+| Mensaje vacío / largo / clave inválida → 400 | ✔ automática |
+| Límite de peticiones → 429 + Retry-After | ✔ automática |
+| Reintento con la misma clave no duplica la llamada al proveedor | ✔ automática |
+| Dos peticiones simultáneas con la misma clave → 1 llamada | ✔ automática |
+| Proveedor lento → 504; el reintento funciona (el fallo no se guarda) | ✔ automática |
+| Registros sin mensajes ni tokens | ✔ automática |
+| Sin acceso a archivos fuera de `web/` | ✔ automática |
+| Cliente: sin token no envía; 401 no se reintenta | ✔ automática |
+| Cliente: reintenta con la misma clave tras fallo de red | ✔ automática |
+| Cliente: tiempo de espera agotado → TIMEOUT | ✔ automática |
+| Cliente: respeta Retry-After | ✔ automática |
+| Cliente: detener cancela la petición y la espera | ✔ automática |
+| Integración: texto → servidor → mock → respuesta | ✔ automática |
+| Integración: se cae el servidor → error claro; vuelve → reconecta | ✔ automática |
+| Integración: reenvío tras desconexión no duplica | ✔ automática |
+| Pantalla en móvil (390×844) con chat, error y reintento | ✔ revisada en Chrome simulado, **no** en el Samsung |
+| Prueba en el Samsung | ✘ **PENDIENTE** (la hace Pinol) |
+
+## Parte visual
+
+Tema nocturno propio (violeta/rosa/menta), orbe de ROXANA con anillo de estado (gris = reposo, violeta = enviando, ámbar = reintentando, menta = conectado, rojo = error), burbujas con la etiqueta **SIMULADO** en cada respuesta falsa, botón de detener, reintento en mensajes fallidos y pestaña Puente con estado honesto de cada función (IMPLEMENTADO / PROBADO / PENDIENTE / ACEPTADO). Avisos y Proyectos son pantallas vacías marcadas «NO IMPLEMENTADO».
+
+Nota: la orden pedía mantener el diseño de Sol. No hay diseño previo en el repositorio; Pinol pidió expresamente a Iris la parte visual. Todo es reemplazable; el retrato definitivo de ROXANA queda por decidir.
+
+## Límites
+
+- Cliente y servidor se probaron en la misma máquina; no hay prueba con red móvil real.
+- El token se guarda en el teléfono (localStorage). Hay «Olvidar token».
+- El servidor guarda la caché de idempotencia en memoria: se pierde al reiniciar (aceptable en H1).
+- Aún no hay despliegue; falta decidir el hosting (ver H0).
+- Costo real: **US$0**.

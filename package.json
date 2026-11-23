@@ -1,0 +1,12 @@
+{
+  "name": "roxana-xd",
+  "version": "0.1.0-h1",
+  "private": true,
+  "type": "module",
+  "description": "ROXANA XD — H1: puente de texto con proveedor simulado (mock), costo US$0, sin dependencias.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "ROXANA XD",
+  "short_name": "ROXANA",
+  "description": "ROXANA XD — compañera digital personal de Pinol (prueba H1, respuestas simuladas)",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0818",
+  "theme_color": "#0b0818",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}
