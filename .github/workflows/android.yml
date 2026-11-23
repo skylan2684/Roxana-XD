@@ -28,6 +28,7 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk out/roxana-xd-h1-prueba.apk
           sha256sum out/roxana-xd-h1-prueba.apk | tee out/SHA256.txt
       - uses: actions/upload-artifact@v4
+        continue-on-error: true   # la cuota de artefactos de la cuenta puede estar llena; la APK sale por Releases
         with:
           name: roxana-xd-h1-prueba-apk
           path: out/
