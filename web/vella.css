@@ -1,0 +1,4 @@
+.vella .field select{width:100%;padding:12px;border-radius:12px;border:1px solid #3a2e6b;background:#150f2e;color:inherit;font:inherit}
+.vella .notice{margin:8px 0;padding:10px 12px;border-radius:12px;background:#2a1633;border:1px solid #6b2e5a;font-size:14px}
+.vella .notice.ok{background:#12302a;border-color:#2e6b5a}
+.vella .messages{min-height:200px;max-height:46vh;overflow:auto}

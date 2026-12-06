@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0818">
+<meta name="color-scheme" content="dark">
+<title>Preguntar a Vella · prueba</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="vella.css">
+</head>
+<body>
+<div class="app" data-state="idle">
+  <header class="top">
+    <div class="who">
+      <h1>Preguntar a <span class="xd">Vella</span></h1>
+      <p id="statusLine">Datos ficticios</p>
+    </div>
+    <span class="chip chip-mock" id="modeChip">SIMULADO</span>
+  </header>
+
+  <main>
+    <section class="view active" aria-label="Vella">
+      <div class="panel vella">
+        <div class="card">
+          <label class="field"><span>Origen de la prueba</span>
+            <select id="mode">
+              <option value="sim" selected>Servidor simulado (sin red)</option>
+              <option value="real">Puente real (necesita servidor y token del dispositivo)</option>
+            </select>
+          </label>
+          <label class="field" id="scenarioRow"><span>Escenario simulado</span>
+            <select id="scenario"></select>
+          </label>
+          <div id="realRow" hidden>
+            <label class="field"><span>Dirección del servidor</span><input id="baseUrl" type="url" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://…"></label>
+            <label class="field"><span>Token de este dispositivo</span><input id="token" type="password" autocapitalize="off" spellcheck="false" autocomplete="off"></label>
+            <p class="muted small">El token no se guarda: se pierde al cerrar la página. No uses aquí claves de OpenAI ni de administración.</p>
+          </div>
+        </div>
+
+        <div id="messages" class="messages" role="log" aria-live="polite"></div>
+        <div id="typing" class="typing" hidden><i></i><i></i><i></i></div>
+        <p id="notice" class="notice" role="status" hidden></p>
+
+        <form id="composer" class="composer" autocomplete="off">
+          <textarea id="input" rows="1" maxlength="1000" placeholder="Pregunta ficticia para Vella…" enterkeyhint="send" aria-label="Pregunta"></textarea>
+          <button type="button" id="stopBtn" class="icon-btn stop" hidden aria-label="Detener"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg></button>
+          <button type="submit" id="sendBtn" class="icon-btn send" aria-label="Enviar"><svg viewBox="0 0 24 24"><path d="M4 12 20 4l-4 16-4.5-6.5L4 12Zm7.5 1.5L20 4"/></svg></button>
+        </form>
+        <p class="muted small">Usa solo texto ficticio. Con el puente real las preguntas pasan por la cola privada y caducan a los 10 minutos.</p>
+      </div>
+    </section>
+  </main>
+</div>
+<script type="module" src="vella-ui.js"></script>
+</body>
+</html>

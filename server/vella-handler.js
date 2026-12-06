@@ -21,6 +21,7 @@ export function createVellaHandler({
   authWindowMs = 60_000,
   askLimit = 6,           // preguntas por dispositivo por ventana
   askWindowMs = 60_000,
+  requirePersistent = true, // si la cola no es persistente, el puente NO acepta preguntas (nunca cae a memoria)
 } = {}) {
   const hits = new Map();
   const take = (bucket, limit, windowMs) => {
@@ -60,6 +61,7 @@ export function createVellaHandler({
     try {
       if (!enabled) { send(res, 503, { error: "DISABLED" }); return true; } // puente apagado
       if (req.method === "GET" && p === "/api/vella/health") { send(res, 200, { ok: true, persistent: !!queue.store.persistent }); return true; }
+      if (requirePersistent && !queue.store.persistent) { log({ ev: "vella_store_not_persistent" }); send(res, 503, { error: "STORE_UNAVAILABLE" }); return true; }
 
       const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket?.remoteAddress || "?";
       const me = who(req);
@@ -100,6 +102,7 @@ export function createVellaHandler({
       send(res, 404, { error: "NOT_FOUND" }); return true;
     } catch (e) {
       if (e instanceof QueueError) { send(res, e.status, { error: e.code }); return true; }
+      if (e?.code === "STORE") { log({ ev: "vella_store_down" }); send(res, 503, { error: "STORE_UNAVAILABLE" }); return true; } // sin guardar no se acepta ni se avisa
       log({ ev: "vella_error" });
       if (!res.headersSent) send(res, 500, { error: "SERVER" });
       return true;

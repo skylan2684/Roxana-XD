@@ -11,17 +11,18 @@ export function createVellaClient({ baseUrl, token, fetchImpl = globalThis.fetch
   async function ask(text, { signal } = {}) {
     if (!token) return { ok: false, error: "NO_TOKEN" };
     const key = randomKey();
-    let id;
+    let id, last;
     for (let i = 0; i < 3 && !id; i++) { // reintenta el envío con la MISMA clave: no duplica la pregunta
       try {
         const r = await req("/api/vella/ask", { method: "POST", body: JSON.stringify({ text, idempotency_key: key }) });
         if (r.status === 202) id = r.data.id;
         else if (r.status === 503 && r.data.error === "DISABLED") return { ok: false, error: "DISABLED" };
         else if ([400, 401, 403, 429].includes(r.status)) return { ok: false, error: r.data.error || "HTTP_" + r.status };
+        else last = r.data.error; // 503 de la cola: se reintenta con la misma clave y se informa el motivo
       } catch { /* red caída: reintenta */ }
       if (!id) await sleep(500 * (i + 1));
     }
-    if (!id) return { ok: false, error: "NETWORK" };
+    if (!id) return { ok: false, error: last || "NETWORK" };
     const t0 = now();
     while (now() - t0 < timeoutMs) {
       if (signal?.aborted) return { ok: false, error: "ABORTED", id };
