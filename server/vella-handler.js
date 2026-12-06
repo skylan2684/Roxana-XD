@@ -13,8 +13,9 @@ export function createVellaHandler({
   enabled = false,
   devices = {},           // { samsung: "<sha256 hex>", aiwa: "<sha256 hex>" }
   agentHash = "",         // hash de la credencial de Vella
-  queue = createVellaQueue(),
-  notifier = { wake: async () => {} }, // recibe SOLO el ID opaco
+  maintenanceHash = "",   // hash de una credencial que SOLO puede llamar a /maintain (cron externo)
+  queue = createVellaQueue(), // el aviso a Vella (solo ID opaco) lo hace la cola: createVellaQueue({ notifier })
+  recoverEveryMs = 5_000, // los sondeos del dispositivo disparan la recuperacion como mucho cada tanto
   now = Date.now,
   log = () => {},         // jamás recibe texto de preguntas ni respuestas
   authFailLimit = 10,
@@ -50,8 +51,16 @@ export function createVellaHandler({
     if (!m) return null;
     for (const [name, h] of Object.entries(devices)) if (eqHash(m[1], h)) return { role: "device", name };
     if (agentHash && eqHash(m[1], agentHash)) return { role: "agent", name: "vella" };
+    if (maintenanceHash && eqHash(m[1], maintenanceHash)) return { role: "maintenance", name: "mant" };
     return null;
   }
+
+  let lastRecover = -Infinity;
+  const recoverSafely = async (force = false) => { // nunca rompe la respuesta principal
+    if (!force && now() - lastRecover < recoverEveryMs) return null;
+    lastRecover = now();
+    try { return await queue.recover(); } catch { log({ ev: "vella_recover_fail" }); return null; }
+  };
 
   // Devuelve true si la ruta era de Vella (y ya respondió).
   return async function handle(req, res) {
@@ -71,7 +80,7 @@ export function createVellaHandler({
         send(res, wait ? 429 : 401, { error: wait ? "RATE_LIMIT" : "AUTH" }, wait ? { "Retry-After": String(wait) } : {});
         return true;
       }
-      const need = (role) => { if (me.role !== role) throw new QueueError("FORBIDDEN", 403); };
+      const need = (...roles) => { if (!roles.includes(me.role)) throw new QueueError("FORBIDDEN", 403); };
 
       if (req.method === "POST" && p === "/api/vella/ask") {
         need("device");
@@ -79,12 +88,13 @@ export function createVellaHandler({
         if (wait) { send(res, 429, { error: "RATE_LIMIT" }, { "Retry-After": String(wait) }); return true; }
         const d = await body(req);
         const r = await queue.ask({ device: me.name, key: d?.idempotency_key, text: d?.text });
-        if (!r.duplicate) notifier.wake(r.id).catch(() => log({ ev: "wake_fail" })); // si falla, Vella igual la ve en /pending
+        await queue.wake(r.id); // avisa una vez por intervalo; si falla, se reintenta solo (recover) y Vella igual la ve en /pending
         log({ ev: "vella_ask", device: me.name, duplicate: r.duplicate });
         send(res, 202, { id: r.id, status: r.status, expires_at: r.expires_at, duplicate: r.duplicate }); return true;
       }
       if (req.method === "GET" && p === "/api/vella/result") {
         need("device");
+        await recoverSafely(); // mientras Roxy espera, el propio sondeo reintenta avisos y recupera preguntas abandonadas
         send(res, 200, await queue.result({ device: me.name, id: url.searchParams.get("id") })); return true;
       }
       if (req.method === "GET" && p === "/api/vella/pending") { need("agent"); send(res, 200, { ids: await queue.listPending() }); return true; }
@@ -98,6 +108,12 @@ export function createVellaHandler({
         const d = await body(req);
         const r = await queue.answer({ id: d?.id, text: d?.text });
         log({ ev: "vella_answer", duplicate: r.duplicate }); send(res, 200, r); return true;
+      }
+      if ((req.method === "POST" || req.method === "GET") && p === "/api/vella/maintain") {
+        need("maintenance", "agent");
+        await queue.purge();
+        const r = (await recoverSafely(true)) || { recovered: 0, due: 0, woken: 0 };
+        log({ ev: "vella_maintain", ...r }); send(res, 200, r); return true;
       }
       send(res, 404, { error: "NOT_FOUND" }); return true;
     } catch (e) {
@@ -119,6 +135,7 @@ export function createGithubNotifier({ token, repo = "skylan2684/Roxana-XD", iss
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/vnd.github+json" },
         body: JSON.stringify({ body: `vella-wake:${id}` }),
+        signal: AbortSignal.timeout(3000),
       });
       if (!r.ok) throw new Error("wake");
     },
@@ -133,7 +150,7 @@ export function vellaFromEnv(env = process.env, extra = {}) {
     enabled: env.VELLA_BRIDGE_ENABLED === "1",
     devices,
     agentHash: env.VELLA_AGENT_HASH || "",
-    notifier: createGithubNotifier({ token: env.VELLA_WAKE_TOKEN }),
+    maintenanceHash: env.VELLA_MAINTENANCE_HASH || "",
     ...extra,
   });
 }

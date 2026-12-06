@@ -19,8 +19,26 @@ export function createMemoryStore() {
     persistent: false,
     async insert(rec) {
       for (const r of rows.values()) if (r.device === rec.device && r.key === rec.key) return { ok: false, existing: { ...r } };
-      rows.set(rec.id, { ...rec });
+      rows.set(rec.id, { ...rec, wake_count: 0, last_wake_at: 0 });
       return { ok: true };
+    },
+    // Reserva atomica del derecho a avisar: solo UN llamador gana por intervalo (deduplicacion de avisos).
+    async markWake(id, now, gapMs, maxWakes) {
+      const r = rows.get(id);
+      if (!r || r.status !== "pending" || r.expires_at <= now || r.wake_count >= maxWakes) return null;
+      if (r.last_wake_at !== 0 && now - r.last_wake_at < gapMs) return null;
+      r.wake_count++; r.last_wake_at = now;
+      return { ...r };
+    },
+    // Preguntas tomadas cuya reserva vencio sin respuesta vuelven a 'pending' (y se pueden avisar de nuevo).
+    async recoverLeases(now) {
+      const ids = [];
+      for (const r of rows.values()) if (r.status === "claimed" && r.claimed_until <= now && r.expires_at > now) { r.status = "pending"; r.claimed_until = 0; ids.push(r.id); }
+      return ids;
+    },
+    async listDue(now, gapMs, maxWakes, limit) {
+      return [...rows.values()].filter((r) => r.status === "pending" && r.expires_at > now && r.wake_count < maxWakes && (r.last_wake_at === 0 || now - r.last_wake_at >= gapMs))
+        .sort((a, b) => a.created_at - b.created_at).slice(0, limit).map((r) => r.id);
     },
     async get(id) { const r = rows.get(id); return r ? { ...r } : null; },
     // compara y cambia: solo si el estado actual es uno de `from`
@@ -49,7 +67,7 @@ export function createMemoryStore() {
   };
 }
 
-export function createVellaQueue({ store = createMemoryStore(), now = Date.now, ttlMs = 10 * 60_000, leaseMs = 60_000, maxOpenPerDevice = 3, idGen = newId } = {}) {
+export function createVellaQueue({ store = createMemoryStore(), now = Date.now, ttlMs = 10 * 60_000, leaseMs = 60_000, maxOpenPerDevice = 3, idGen = newId, wakeGapMs = 15_000, maxWakes = 5, notifier = null, log = () => {} } = {}) {
   const view = (r) => ({ id: r.id, status: r.status, expires_at: r.expires_at });
 
   async function ask({ device, key, text }) {
@@ -108,5 +126,26 @@ export function createVellaQueue({ store = createMemoryStore(), now = Date.now, 
     return { id, status: "answered", duplicate: false };
   }
 
-  return { ask, result, listPending, claim, answer, purge: () => store.purge(now()), store };
+  // Avisa a Vella UNA vez por intervalo. Reserva primero (atomico) y avisa despues: si el aviso falla,
+  // la reserva ya cuenta y el siguiente intento ocurre pasado el intervalo, hasta maxWakes veces.
+  async function wake(id) {
+    if (!notifier) return false;
+    const got = await store.markWake(id, now(), wakeGapMs, maxWakes);
+    if (!got) return false; // otro llamador ya avisó en este intervalo, o ya no corresponde
+    try { await notifier.wake(id); log({ ev: "vella_wake", n: got.wake_count }); return true; }
+    catch { log({ ev: "wake_fail", n: got.wake_count }); return false; }
+  }
+
+  // Recuperacion sin intervencion manual: vuelve a poner en cola lo tomado y abandonado, y re-avisa lo pendiente.
+  async function recover({ limit = 10 } = {}) {
+    const t = now();
+    const recovered = await store.recoverLeases(t);
+    if (recovered.length) log({ ev: "vella_lease_recovered", n: recovered.length });
+    const due = await store.listDue(t, wakeGapMs, maxWakes, limit);
+    let woken = 0;
+    for (const id of due) if (await wake(id)) woken++;
+    return { recovered: recovered.length, due: due.length, woken };
+  }
+
+  return { ask, result, listPending, claim, answer, wake, recover, purge: () => store.purge(now()), store };
 }
