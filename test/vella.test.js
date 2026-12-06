@@ -9,16 +9,18 @@ import { createVellaClient } from "../web/vella-client.js";
 
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 const SAMSUNG = "tok-samsung-ficticio-1", AIWA = "tok-aiwa-ficticio-2", VELLA = "tok-vella-ficticio-3";
+const MANT = "tok-mantenimiento-ficticio-4";
 const SECRET_Q = "pregunta-ficticia-ZETA", SECRET_A = "respuesta-ficticia-OMEGA";
 
 async function setup(opts = {}) {
   let t = 1_000_000;
   const clock = { now: () => t, adv: (ms) => (t += ms) };
   const logs = [], wakes = [];
-  const queue = createVellaQueue({ now: clock.now, ttlMs: 60_000, ...(opts.queue || {}) });
+  const notifier = opts.notifier || { wake: async (id) => { wakes.push(id); } };
+  const queue = createVellaQueue({ now: clock.now, ttlMs: 60_000, notifier, log: (e) => logs.push(e), ...(opts.queue || {}) });
   const handle = createVellaHandler({
-    enabled: opts.enabled ?? true, devices: opts.devices || { samsung: sha(SAMSUNG), aiwa: sha(AIWA) }, agentHash: sha(VELLA), queue, now: clock.now, requirePersistent: opts.requirePersistent ?? false,
-    notifier: opts.notifier || { wake: async (id) => { wakes.push(id); } }, log: (e) => logs.push(e), ...(opts.handler || {}),
+    enabled: opts.enabled ?? true, devices: opts.devices || { samsung: sha(SAMSUNG), aiwa: sha(AIWA) }, agentHash: sha(VELLA), maintenanceHash: sha(MANT), queue, now: clock.now, requirePersistent: opts.requirePersistent ?? false,
+    log: (e) => logs.push(e), ...(opts.handler || {}),
   });
   const server = http.createServer((req, res) => handle(req, res).then((ok) => { if (!ok) { res.statusCode = 404; res.end("{}"); } }));
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -293,4 +295,113 @@ test("pantalla de prueba: el servidor simulado cubre exito, tiempo agotado, apag
   assert.equal((await run("apagado")).error, "DISABLED");
   assert.equal((await run("vence")).error, "EXPIRED");
   const sa = await run("sin_almacen"); assert.equal(sa.ok, false); assert.equal(sa.error, "STORE_UNAVAILABLE"); // 503: reintenta 3 veces y informa el motivo
+});
+
+// ---------- Recorrido SIN intervencion manual: reintento de avisos y recuperacion de preguntas abandonadas ----------
+const tick = () => new Promise((r) => setImmediate(r));
+// Vella simulada: reacciona a cada aviso. modes: lista de comportamientos por aviso ENTREGADO ("ok" | "muere" | "ignora")
+function autoVella(s, modes) {
+  const seen = []; let n = 0;
+  const notifier = { wake: async (id) => {
+    seen.push(id);
+    const mode = modes[Math.min(n++, modes.length - 1)];
+    if (mode === "pierde") throw new Error("aviso perdido");
+    setImmediate(async () => {
+      if (mode === "ignora") return;
+      const q = await s.call("GET", `/api/vella/question?id=${id}`, VELLA);
+      if (q.status !== 200 || mode === "muere") return; // tomo la pregunta y se interrumpio: no responde
+      await s.call("POST", "/api/vella/answer", VELLA, { id, text: "respuesta tras " + n + " avisos" });
+    });
+  } };
+  return { notifier, seen };
+}
+async function journey(modes, qopts = {}, clientTimeoutMs = 580_000) {
+  const ref = {}; const av = autoVella(ref, modes);
+  const s = await setup({ notifier: av.notifier, queue: { ttlMs: 600_000, ...qopts } });
+  ref.call = s.call; s.ref = ref;
+  const sleep = async (ms) => { s.clock.adv(ms); await tick(); await tick(); };
+  const client = createVellaClient({ baseUrl: s.base, token: SAMSUNG, pollMs: 5_000, timeoutMs: clientTimeoutMs, now: s.clock.now, sleep });
+  return { s, av, client };
+}
+
+test("sin intervencion: el aviso inicial se pierde, se reintenta solo y Roxy recibe la respuesta", async () => {
+  const { s, av, client } = await journey(["pierde", "ok"]);
+  const out = await client.ask(SECRET_Q);
+  assert.equal(out.ok, true); assert.match(out.answer, /^respuesta tras 2 avisos$/);
+  assert.equal(av.seen.length, 2); assert.equal(new Set(av.seen).size, 1); // mismo ID opaco, dos avisos
+  assert.equal(s.queue.store._rows.size, 1); s.close();
+});
+
+test("sin intervencion: Vella toma la pregunta, se interrumpe, la reserva vence, se recupera y se contesta", async () => {
+  const { s, av, client } = await journey(["muere", "ok"]);
+  const out = await client.ask(SECRET_Q);
+  assert.equal(out.ok, true); assert.match(out.answer, /respuesta tras 2 avisos/);
+  assert.ok(s.logs.some((e) => e.ev === "vella_lease_recovered"));
+  // el Vella original, tarde, no pisa la respuesta: distinta = 409, identica = duplicado inocuo
+  const id = av.seen[0];
+  assert.equal((await s.call("POST", "/api/vella/answer", VELLA, { id, text: "tardia distinta" })).status, 409);
+  assert.equal((await s.call("POST", "/api/vella/answer", VELLA, { id, text: out.answer })).data.duplicate, true); s.close();
+});
+
+test("sin intervencion: varias interrupciones seguidas y aun asi responde (dentro del plazo)", async () => {
+  const { s, client } = await journey(["pierde", "muere", "ignora", "ok"]);
+  const out = await client.ask(SECRET_Q);
+  assert.equal(out.ok, true); assert.match(out.answer, /respuesta tras 4 avisos/); s.close();
+});
+
+test("deduplicacion: sondeos simultaneos y mantenimiento no generan avisos repetidos dentro del intervalo", async () => {
+  const wakes = [];
+  const s = await setup({ notifier: { wake: async (id) => { wakes.push(id); } }, queue: { ttlMs: 600_000 } });
+  const a = await s.call("POST", "/api/vella/ask", SAMSUNG, { text: SECRET_Q, idempotency_key: KEY });
+  await s.call("POST", "/api/vella/ask", SAMSUNG, { text: SECRET_Q, idempotency_key: KEY }); // reenvio del telefono
+  assert.equal(wakes.length, 1);
+  s.clock.adv(14_000);
+  await Promise.all([...Array(8)].map(() => s.call("GET", `/api/vella/result?id=${a.data.id}`, SAMSUNG)));
+  await Promise.all([...Array(4)].map(() => s.call("POST", "/api/vella/maintain", MANT)));
+  assert.equal(wakes.length, 1); // aun no pasa el intervalo
+  s.clock.adv(2_000);
+  await Promise.all([...Array(8)].map(() => s.call("GET", `/api/vella/result?id=${a.data.id}`, SAMSUNG)));
+  await Promise.all([...Array(4)].map(() => s.call("POST", "/api/vella/maintain", MANT)));
+  assert.equal(wakes.length, 2); // pasado el intervalo: exactamente UN aviso mas, por muchos que lo pidan
+  s.close();
+});
+
+test("tope de avisos: sin respuesta, deja de avisar y la pregunta termina vencida (no insiste sin fin)", async () => {
+  const { s, av, client } = await journey(["ignora"], { maxWakes: 3 }, 700_000);
+  const out = await client.ask(SECRET_Q);
+  assert.equal(out.ok, false); assert.equal(out.error, "EXPIRED");
+  assert.equal(av.seen.length, 3); s.close();
+});
+
+test("sin trafico de Roxy: el mantenimiento externo reintenta avisos y recupera reservas; sus permisos son minimos", async () => {
+  const ref = {}; const av = autoVella(ref, ["pierde", "muere", "ok"]);
+  const s = await setup({ notifier: av.notifier, queue: { ttlMs: 600_000 } }); ref.call = s.call; s.ref = ref;
+  const a = await s.call("POST", "/api/vella/ask", SAMSUNG, { text: SECRET_Q, idempotency_key: KEY });
+  for (let i = 0; i < 12; i++) { s.clock.adv(16_000); await s.call("POST", "/api/vella/maintain", MANT); await tick(); await tick(); }
+  const r = await s.call("GET", `/api/vella/result?id=${a.data.id}`, SAMSUNG);
+  assert.equal(r.data.status, "answered"); assert.match(r.data.answer, /respuesta tras 3 avisos/);
+  // la credencial de mantenimiento no sirve para nada mas; el telefono no puede mantener
+  assert.equal((await s.call("GET", "/api/vella/pending", MANT)).status, 403);
+  assert.equal((await s.call("POST", "/api/vella/ask", MANT, { text: "x", idempotency_key: KEY })).status, 403);
+  assert.equal((await s.call("POST", "/api/vella/maintain", SAMSUNG)).status, 403);
+  assert.equal((await s.call("POST", "/api/vella/maintain", "mala")).status, 401); s.close();
+});
+
+test("sin trafico: el mantenimiento tambien borra el texto vencido y no avisa de lo vencido", async () => {
+  const wakes = [];
+  const s = await setup({ notifier: { wake: async (id) => { wakes.push(id); } }, queue: { ttlMs: 30_000 } });
+  const a = await s.call("POST", "/api/vella/ask", SAMSUNG, { text: SECRET_Q, idempotency_key: KEY });
+  s.clock.adv(31_000);
+  const m = await s.call("POST", "/api/vella/maintain", MANT);
+  assert.equal(m.status, 200); assert.equal(m.data.woken, 0); assert.equal(wakes.length, 1);
+  assert.equal(s.queue.store._rows.get(a.data.id).text, null); s.close();
+});
+
+test("almacen Supabase: los reintentos y la recuperacion usan solo funciones vella_*", async () => {
+  const seen = [];
+  const f = async (u, i = {}) => { seen.push({ u, b: JSON.parse(i.body) }); return { ok: true, status: 200, json: async () => ([]) }; };
+  const st = createSupabaseStore({ url: "https://p.supabase.co", publishableKey: "k", queueSecret: "sec", fetchImpl: f });
+  await st.markWake("A".repeat(22), 10, 15000, 5); await st.recoverLeases(10); await st.listDue(10, 15000, 5, 10);
+  assert.deepEqual(seen.map((x) => x.u.split("/").pop()), ["vella_mark_wake", "vella_recover_leases", "vella_list_due"]);
+  assert.deepEqual(seen[0].b, { p_secret: "sec", p_id: "A".repeat(22), p_now: 10, p_gap: 15000, p_max: 5 });
 });
