@@ -1,47 +1,49 @@
-# Puente Roxy ⇄ Vella (cola privada) — H2
+# Puente Roxy <-> Vella (cola privada) - H2
 
-Estado: **IMPLEMENTADO y probado con pruebas automaticas (21).** **NO probado en el Samsung ni en la Aiwa.** **NO desplegado, NO encendido.** Costo: US$0.
+Estado: **IMPLEMENTADO y probado con pruebas automaticas (27) y con el SQL en PostgreSQL 16 real.** **NO probado en el Samsung ni en la Aiwa.** **NO desplegado, NO encendido, NO conectado a ningun Supabase.** Costo: US$0.
 
-Orden: ROXY-VELLA-IRIS-20261206-02. Rama: `iris/roxy-vella-cola`. No toca `main`, la app instalada, la tienda, la firma ni el servidor actual (`/api/chat` queda igual).
+Ordenes: ROXY-VELLA-IRIS-20261206-02 y ROXY-VELLA-REVISION-20261206-03. Rama: `iris/roxy-vella-cola`. No toca `main`, la app instalada, la tienda, la firma ni `/api/chat`.
 
 ## Como funciona
 
-1. Roxy (telefono/radio) envia la pregunta a `POST /api/vella/ask` con su credencial de dispositivo y una clave de idempotencia.
-2. El servidor guarda la pregunta en la cola (almacen persistente) con caducidad y despierta a Vella con un comentario de GitHub que contiene **solo un ID opaco** (`vella-wake:<id>`, 128 bits aleatorios). Nunca texto, audio ni conversacion.
-3. Vella lee su cola (`GET /api/vella/pending`, solo IDs), toma la pregunta (`GET /api/vella/question?id=`) y responde (`POST /api/vella/answer`) con **su** credencial.
-4. Roxy consulta `GET /api/vella/result?id=` hasta recibir la respuesta. Despues el texto se purga.
+1. Roxy envia la pregunta a `POST /api/vella/ask` con la credencial de su dispositivo y una clave de idempotencia.
+2. El servidor la guarda en la cola persistente (con caducidad) y despierta a Vella con un comentario de GitHub que contiene **solo un ID opaco** (`vella-wake:<id>`, 128 bits aleatorios). Nunca texto, audio ni conversacion.
+3. Vella lista su cola (`GET /api/vella/pending`, solo IDs), toma la pregunta (`GET /api/vella/question?id=`) y responde (`POST /api/vella/answer`) con **su** credencial.
+4. Roxy consulta `GET /api/vella/result?id=` hasta recibir la respuesta. Despues el texto se borra.
 
-Si el aviso a GitHub falla, la pregunta no se pierde: Vella la ve igual en `/pending`.
+## Cambios de la revision 03
 
-## Garantias (todas con prueba automatica)
+| Pedido de Vella | Que se hizo | Como se comprueba |
+|---|---|---|
+| Acceso limitado a la cola, sin clave administrativa | La tabla vive en un esquema privado (`vella_private`) sin permisos para `anon`/`authenticated`. El puente usa la clave **publicable** + un **secreto propio de la cola** y solo puede ejecutar 6 funciones `vella_*` (SECURITY DEFINER). Nada de clave de servicio. El servidor guarda solo el secreto; la base guarda su hash. Rotar/revocar = cambiar el hash. | `sql/test_vella_queue.sql` (PostgreSQL 16.15 real): `anon` no puede leer, borrar ni ejecutar el purgado; secreto vacio, nulo o malo = FORBIDDEN; tras rotar el hash el secreto viejo deja de servir. Prueba JS: las peticiones solo van a `/rpc/vella_*`, con `apikey` publicable y sin `Authorization` de servicio. |
+| Caducidad con borrado automatico aunque no lleguen mas preguntas | Funcion `vella_private.purge_now()` programada con **pg_cron cada minuto** (bloque en el SQL; si la extension no esta disponible avisa y hay que habilitarla en el panel). Ademas se purga al preguntar. Vacia el texto entregado o vencido y elimina filas vencidas hace mas de 24 h. | SQL real: `purge_now()` vacia una pregunta vencida sin pasar por ninguna pregunta nueva. **pg_cron en si NO se probo** (no existe en la base local): falta verificarlo en el proyecto. |
+| Recuperacion tras senal fallida | Si el aviso a GitHub falla, la pregunta sigue en la cola y Vella la ve en `/pending`. | Prueba: aviso caido + reinicio completo del servidor (solo sobrevive el almacen) -> Vella lista, lee, responde y Roxy recibe. |
+| Sin persistencia, el puente se niega | `requirePersistent` (activo por defecto): con una cola en memoria responde 503 `STORE_UNAVAILABLE` y no acepta ni avisa. Si el almacen cae, igual 503, sin aviso y sin guardar. La funcion de Vercel, si falta configuracion, responde 503 `NOT_CONFIGURED`. **Nunca cae a memoria.** | 3 pruebas (memoria no permitida; almacen caido y recuperado; Supabase con red caida / HTTP / secreto malo). |
+| Pantalla de prueba con servidor simulado | `web/vella.html` (+ `vella-ui.js`, `vella-sim.js`, `vella.css`), pagina aparte: **no modifica** `index.html` ni `app.js`. Escenarios: respuesta, sin respuesta, puente apagado, cola sin persistencia, pregunta vencida. No guarda token ni conversacion. | Prueba JS de los 5 escenarios y recorrido en Chrome headless (390x844): respuesta simulada, aviso de cola caida, aviso de puente apagado, sin errores de JavaScript. |
 
-| Requisito de la orden | Como se cumple |
-|---|---|
-| Cola persistente aislada | Interfaz de almacen; Supabase (`sql/vella_queue.sql`, RLS sin politicas, solo clave de servicio). En memoria solo para pruebas. |
-| Caducidad | `expires_at` (10 min por defecto). Caducada: Vella no puede leer ni responder (410) y el texto se borra al purgar. |
-| Sin duplicados | Unicidad (dispositivo, clave): mismo envio = misma pregunta, un solo aviso, tambien en envios simultaneos. Una respuesta no se pisa (identica = OK; distinta = 409). |
-| GitHub solo ve un ID opaco | Prueba: el cuerpo del aviso es exactamente `vella-wake:<id>`. |
-| Credenciales independientes y revocables por dispositivo | Solo hashes SHA-256 en variables de entorno, uno por dispositivo (`VELLA_DEVICE_HASHES`) y otro para Vella (`VELLA_AGENT_HASH`). Quitar un hash revoca ese dispositivo. Roles separados: telefono distinto de Vella (403). |
-| Sin claves de OpenAI ni de administracion en el APK | El APK solo lleva la credencial de su dispositivo. La clave de servicio de Supabase y la del aviso viven en el servidor. |
-| Apagado por defecto | Sin `VELLA_BRIDGE_ENABLED=1`, todo responde 503 DISABLED. |
-| Sin otra API ni cargos | Cero llamadas a modelos. Solo Supabase (plan gratuito) y GitHub. No se usa ni se imita GPT-5. |
-| Registros sin contenido | Prueba: ni preguntas, ni respuestas, ni credenciales, ni IDs en los registros. |
+## Garantias de la revision 02 (siguen vigentes)
 
-Ademas: limite de ritmo y de preguntas abiertas por dispositivo, freno a la fuerza bruta (429), un dispositivo no ve resultados de otro (404).
+Caducidad de 10 min; sin duplicados (unicidad dispositivo+clave, un solo aviso, tambien en envios simultaneos); una respuesta no se pisa; credenciales por dispositivo y para Vella, solo hashes SHA-256, revocables; roles separados; apagado por defecto (`VELLA_BRIDGE_ENABLED=1`); limites de ritmo y de preguntas abiertas; registros sin texto ni credenciales ni IDs; sin ninguna otra API ni modelo.
 
-## Variables de entorno (en Vercel, tipo sensible)
+## Variables de entorno (Vercel, tipo sensible) - NADA cargado
 
-`VELLA_BRIDGE_ENABLED` (`1` para encender), `VELLA_DEVICE_HASHES` (JSON `{"samsung":"<sha256>","aiwa":"<sha256>"}`), `VELLA_AGENT_HASH`, `VELLA_WAKE_TOKEN` (token de GitHub de alcance minimo, solo para comentar), `VELLA_SUPABASE_URL`, `VELLA_SUPABASE_SERVICE_KEY`.
+`VELLA_BRIDGE_ENABLED`, `VELLA_DEVICE_HASHES`, `VELLA_AGENT_HASH`, `VELLA_WAKE_TOKEN`, `VELLA_SUPABASE_URL`, `VELLA_SUPABASE_PUBLISHABLE_KEY`, `VELLA_QUEUE_SECRET`.
 
-## Validacion pendiente (nada de esto esta hecho)
+## Como comprobarlo
 
-1. Pinol/Sol: decidir proyecto Supabase (plan gratuito) y aplicar `sql/vella_queue.sql`; generar credenciales y cargar **solo hashes**.
-2. Prueba real del almacen Supabase (hoy solo hay prueba de forma de las peticiones, no contra un proyecto real).
-3. Integrar `web/vella-client.js` en la pantalla de Roxy y compilar APK de prueba (la pantalla **no** esta hecha).
-4. Samsung con texto ficticio, luego voz Zephyr (si consume saldo: queda pendiente y se reporta), luego Aiwa estacionada.
+- JS: `npm test` (27 pruebas; no necesita red ni base).
+- SQL (en una base de prueba vacia, PostgreSQL 16): `psql <base> -f sql/test_vella_queue.sql` -> imprime `SQL: TODAS LAS COMPROBACIONES PASARON` o falla.
+- Pantalla: servir `web/` y abrir `/vella.html`.
+
+## Pendiente (nada de esto esta hecho)
+
+1. Autorizacion de Vella/Direccion para aplicar `sql/vella_queue.sql` en **ROXANA Private Core** y cargar el hash del secreto (calculado fuera del chat). Iris no tiene acceso a ese proyecto en esta sesion.
+2. Verificar pg_cron y el almacen contra el proyecto real (hoy: SQL probado en PostgreSQL local; la capa PostgREST solo con pruebas de forma).
+3. Cargar variables en Vercel, activar el puente y desplegar (autorizacion aparte).
+4. Enlazar `vella.html` desde la app y compilar APK de prueba; probar en Samsung (texto ficticio), luego voz Zephyr (si consume saldo, queda pendiente) y Aiwa estacionada.
 
 ## Limites
 
-- Probado en una sola maquina con servidor y almacen en memoria.
-- La caducidad se aplica al leer y al purgar; en Supabase la purga corre al preguntar (no hay tarea programada).
-- Vella debe consultar `/pending` o reaccionar al aviso; Iris no puede verificar su recepcion.
+- CI oficial de GitHub: no consultada desde esta sesion.
+- La revision visual de `vella.html` fue funcional; no se vio con la hoja de estilos completa de la app (reutiliza sus clases).
+- Probado en una sola maquina.

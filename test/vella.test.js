@@ -17,7 +17,7 @@ async function setup(opts = {}) {
   const logs = [], wakes = [];
   const queue = createVellaQueue({ now: clock.now, ttlMs: 60_000, ...(opts.queue || {}) });
   const handle = createVellaHandler({
-    enabled: opts.enabled ?? true, devices: opts.devices || { samsung: sha(SAMSUNG), aiwa: sha(AIWA) }, agentHash: sha(VELLA), queue, now: clock.now,
+    enabled: opts.enabled ?? true, devices: opts.devices || { samsung: sha(SAMSUNG), aiwa: sha(AIWA) }, agentHash: sha(VELLA), queue, now: clock.now, requirePersistent: opts.requirePersistent ?? false,
     notifier: opts.notifier || { wake: async (id) => { wakes.push(id); } }, log: (e) => logs.push(e), ...(opts.handler || {}),
   });
   const server = http.createServer((req, res) => handle(req, res).then((ok) => { if (!ok) { res.statusCode = 404; res.end("{}"); } }));
@@ -27,7 +27,7 @@ async function setup(opts = {}) {
     const r = await fetch(base + path, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     return { status: r.status, data: await r.json().catch(() => ({})) };
   };
-  return { clock, logs, wakes, queue, call, base, close: () => server.close() };
+  return { clock, logs, wakes, queue, call, base, handle, close: () => server.close() };
 }
 const KEY = "clave-ficticia-0001";
 
@@ -219,12 +219,78 @@ test("cliente: puente apagado, sin credencial y tiempo agotado se informan claro
   assert.equal((await c.ask("x")).error, "TIMEOUT"); s.close();
 });
 
-test("almacén Supabase: usa la clave de servicio, filtros correctos y compara-y-cambia", async () => {
+test("cola sin persistencia: el puente se niega a aceptar preguntas (no cae a memoria) ni avisa", async () => {
+  const s = await setup({ requirePersistent: true });
+  const r = await s.call("POST", "/api/vella/ask", SAMSUNG, { text: SECRET_Q, idempotency_key: KEY });
+  assert.equal(r.status, 503); assert.equal(r.data.error, "STORE_UNAVAILABLE");
+  assert.equal(s.queue.store._rows.size, 0); assert.equal(s.wakes.length, 0); s.close();
+});
+
+test("si el almacen cae, la pregunta no se acepta, no se avisa y al volver todo funciona", async () => {
+  const base = createMemoryStore(); let down = true;
+  const flaky = new Proxy(base, { get: (t, k) => (typeof t[k] === "function" && k !== "constructor" ? (...a) => { if (down) throw Object.assign(new Error("STORE"), { code: "STORE" }); return t[k](...a); } : t[k]) });
+  const s = await setup({ queue: { store: flaky } });
+  const a = await s.call("POST", "/api/vella/ask", SAMSUNG, { text: SECRET_Q, idempotency_key: KEY });
+  assert.equal(a.status, 503); assert.equal(a.data.error, "STORE_UNAVAILABLE"); assert.equal(s.wakes.length, 0);
+  assert.equal((await s.call("GET", "/api/vella/pending", VELLA)).status, 503);
+  down = false;
+  assert.equal((await s.call("POST", "/api/vella/ask", SAMSUNG, { text: SECRET_Q, idempotency_key: KEY })).status, 202); s.close();
+});
+
+test("recuperacion tras senal fallida y reinicio del servidor: la pregunta sigue y se contesta", async () => {
+  const store = createMemoryStore();
+  const s1 = await setup({ queue: { store }, notifier: { wake: async () => { throw new Error("GitHub caido"); } } });
+  const a = await s1.call("POST", "/api/vella/ask", SAMSUNG, { text: SECRET_Q, idempotency_key: KEY });
+  assert.equal(a.status, 202); s1.close(); // el servidor se reinicia: se pierde TODO salvo el almacen
+  const s2 = await setup({ queue: { store, now: s1.clock.now } });
+  const ids = (await s2.call("GET", "/api/vella/pending", VELLA)).data.ids;
+  assert.deepEqual(ids, [a.data.id]);
+  assert.equal((await s2.call("GET", `/api/vella/question?id=${ids[0]}`, VELLA)).data.text, SECRET_Q);
+  await s2.call("POST", "/api/vella/answer", VELLA, { id: ids[0], text: SECRET_A });
+  assert.equal((await s2.call("GET", `/api/vella/result?id=${a.data.id}`, SAMSUNG)).data.answer, SECRET_A); s2.close();
+});
+
+test("el texto vencido se borra aunque nadie vuelva a preguntar (purga por tarea programada)", async () => {
+  const s = await setup();
+  const a = await s.call("POST", "/api/vella/ask", SAMSUNG, { text: SECRET_Q, idempotency_key: KEY });
+  s.clock.adv(61_000); // nadie pregunta ni consulta: solo corre la purga
+  await s.queue.purge();
+  const row = s.queue.store._rows.get(a.data.id);
+  assert.equal(row.text, null); assert.equal(row.status, "expired"); s.close();
+});
+
+test("almacen Supabase de acceso limitado: solo funciones vella_* con clave publicable y secreto, sin clave de servicio", async () => {
   const seen = [];
-  const f = async (u, i = {}) => { seen.push({ u, m: i.method || "GET", h: i.headers, b: i.body }); return { ok: true, status: 200, json: async () => [{ id: "A".repeat(22), status: "answered" }] }; };
-  const st = createSupabaseStore({ url: "https://p.supabase.co/", serviceKey: "svc-ficticia", fetchImpl: f });
+  const f = async (u, i = {}) => { seen.push({ u, m: i.method, h: i.headers, b: JSON.parse(i.body) }); return { ok: true, status: 200, json: async () => ({ id: "A".repeat(22), status: "answered" }) }; };
+  const st = createSupabaseStore({ url: "https://p.supabase.co/", publishableKey: "sb_publishable_ficticia", queueSecret: "secreto-ficticio", fetchImpl: f });
+  assert.equal(st.persistent, true);
   await st.cas("A".repeat(22), ["pending", "claimed"], { status: "answered" });
-  assert.match(seen[0].u, /\/rest\/v1\/vella_queue\?id=eq\.A+&status=in\.\(pending,claimed\)$/);
-  assert.equal(seen[0].m, "PATCH"); assert.equal(seen[0].h.Prefer, "return=representation"); assert.equal(seen[0].h.apikey, "svc-ficticia");
-  assert.throws(() => createSupabaseStore({ url: "", serviceKey: "" }));
+  await st.purge(5);
+  assert.equal(seen[0].u, "https://p.supabase.co/rest/v1/rpc/vella_cas");
+  assert.deepEqual(seen[0].b, { p_secret: "secreto-ficticio", p_id: "A".repeat(22), p_from: ["pending", "claimed"], p_patch: { status: "answered" } });
+  assert.equal(seen[0].h.apikey, "sb_publishable_ficticia"); assert.equal(seen[0].h.Authorization, undefined);
+  assert.equal(seen[1].u, "https://p.supabase.co/rest/v1/rpc/vella_purge");
+  for (const x of seen) assert.match(x.u, /\/rpc\/vella_[a-z_]+$/);
+  assert.throws(() => createSupabaseStore({ url: "https://x", publishableKey: "k" }));
+});
+
+test("almacen Supabase: red caida, error HTTP o secreto malo = STORE (el puente responde 503)", async () => {
+  for (const f of [async () => { throw new Error("red"); }, async () => ({ ok: false, status: 403, json: async () => ({}) }), async () => ({ ok: true, json: async () => { throw new Error("x"); } })]) {
+    const st = createSupabaseStore({ url: "https://p.supabase.co", publishableKey: "k", queueSecret: "s", fetchImpl: f });
+    await assert.rejects(() => st.get("A".repeat(22)), (e) => e.code === "STORE");
+  }
+  let seen; const st = createSupabaseStore({ url: "https://p.supabase.co", publishableKey: "k", queueSecret: "s", fetchImpl: async () => { throw new Error("x"); } });
+  const s = await setup({ queue: { store: st }, requirePersistent: true });
+  const r = await s.call("POST", "/api/vella/ask", SAMSUNG, { text: SECRET_Q, idempotency_key: KEY });
+  assert.equal(r.status, 503); assert.equal(s.wakes.length, 0); s.close();
+});
+
+test("pantalla de prueba: el servidor simulado cubre exito, tiempo agotado, apagado, sin almacen y vencimiento", async () => {
+  const { createSimulatedFetch } = await import("../web/vella-sim.js");
+  const run = (sc) => { const c = createVellaClient({ baseUrl: "http://sim", token: "sim", fetchImpl: createSimulatedFetch({ scenario: () => sc }), pollMs: 1, timeoutMs: 30, sleep: async () => {}, now: ((t) => () => (t += 5))(0) }); return c.ask("pregunta ficticia"); };
+  const ok = await run("ok"); assert.equal(ok.ok, true); assert.match(ok.answer, /SIMULADA/);
+  assert.equal((await run("lenta")).error, "TIMEOUT");
+  assert.equal((await run("apagado")).error, "DISABLED");
+  assert.equal((await run("vence")).error, "EXPIRED");
+  const sa = await run("sin_almacen"); assert.equal(sa.ok, false); assert.equal(sa.error, "STORE_UNAVAILABLE"); // 503: reintenta 3 veces y informa el motivo
 });
