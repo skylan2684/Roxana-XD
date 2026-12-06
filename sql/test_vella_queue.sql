@@ -1,6 +1,9 @@
 -- Prueba del esquema en PostgreSQL real (ejecutar con psql en una base vacia de prueba). Falla si algo no se cumple.
 \set ON_ERROR_STOP on
-create role anon nologin; create role authenticated nologin;
+do $$ begin
+  if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
+  if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
+end $$;
 \i sql/vella_queue.sql
 insert into vella_private.secret (id, hash) values (1, sha256(convert_to('secreto-ficticio-1','UTF8')));
 
@@ -49,6 +52,38 @@ do $$ declare r jsonb; n int; begin
   if public.vella_get('secreto-ficticio-1','B1') is not null then raise exception 'no elimino fila vieja'; end if;
 end $$;
 reset role;
+
+-- avisos: reserva atomica por intervalo, tope de avisos y recuperacion de reservas abandonadas
+set role anon;
+do $$ declare r jsonb; begin
+  perform public.vella_insert('secreto-ficticio-1', '{"id":"W1","device":"samsung","key":"kw","text":"p","created_at":100000,"expires_at":700000}');
+  if public.vella_mark_wake('secreto-ficticio-1','W1',100100,15000,3) is null then raise exception 'primer aviso debio reservarse'; end if;
+  if public.vella_mark_wake('secreto-ficticio-1','W1',100200,15000,3) is not null then raise exception 'segundo aviso dentro del intervalo debio negarse (deduplicacion)'; end if;
+  if public.vella_list_due('secreto-ficticio-1',100200,15000,3,10) <> '{}' then raise exception 'no debia estar vencido el intervalo'; end if;
+  if public.vella_list_due('secreto-ficticio-1',115200,15000,3,10) <> array['W1'] then raise exception 'debia estar listo para re-avisar'; end if;
+  if public.vella_mark_wake('secreto-ficticio-1','W1',115200,15000,3) is null then raise exception 'segundo aviso tras el intervalo'; end if;
+  if public.vella_mark_wake('secreto-ficticio-1','W1',130300,15000,3) is null then raise exception 'tercer aviso'; end if;
+  if public.vella_mark_wake('secreto-ficticio-1','W1',200000,15000,3) is not null then raise exception 'sobrepaso el tope de avisos'; end if;
+  -- tomada y abandonada: tras vencer la reserva vuelve a pending y se puede avisar otra vez
+  perform public.vella_insert('secreto-ficticio-1', '{"id":"W2","device":"samsung","key":"kw2","text":"p","created_at":100001,"expires_at":700000}');
+  perform public.vella_cas('secreto-ficticio-1','W2',array['pending'],'{"status":"claimed","claimed_until":160000}');
+  if public.vella_recover_leases('secreto-ficticio-1',150000) <> '{}' then raise exception 'reserva vigente no debia recuperarse'; end if;
+  if public.vella_recover_leases('secreto-ficticio-1',160000) <> array['W2'] then raise exception 'reserva vencida debia recuperarse'; end if;
+  if public.vella_get('secreto-ficticio-1','W2')->>'status' <> 'pending' then raise exception 'W2 debia quedar pending'; end if;
+  -- el secreto sigue siendo obligatorio en las funciones nuevas
+  begin perform public.vella_mark_wake('mala','W1',1,1,1); raise exception 'sin secreto'; exception when others then if sqlerrm <> 'FORBIDDEN' then raise; end if; end;
+  begin perform public.vella_recover_leases('', 1); raise exception 'sin secreto'; exception when others then if sqlerrm <> 'FORBIDDEN' then raise; end if; end;
+  begin perform public.vella_list_due(null, 1,1,1,1); raise exception 'sin secreto'; exception when others then if sqlerrm <> 'FORBIDDEN' then raise; end if; end;
+end $$;
+reset role;
+
+-- recuperacion y borrado SIN trafico: purge_now() (lo que ejecuta pg_cron) tambien devuelve a la cola lo abandonado
+insert into vella_private.queue (id, device, key, text, status, created_at, expires_at, claimed_until)
+  values ('R1','samsung','kr','texto','claimed', 1, (extract(epoch from clock_timestamp())*1000)::bigint + 600000, 1);
+select vella_private.purge_now();
+do $$ begin
+  if (select status from vella_private.queue where id='R1') <> 'pending' then raise exception 'purge_now no recupero la reserva abandonada'; end if;
+end $$;
 
 -- borrado automatico SIN pasar por una pregunta: purge_now() (lo que ejecuta pg_cron)
 insert into vella_private.queue (id, device, key, text, status, created_at, expires_at)
