@@ -8,25 +8,18 @@ android {
     compileSdk 34
 
     defaultConfig {
-        // Roxy Personal (Samsung). Paquete propio, distinto de la APK de prueba H1 (com.donpinol.roxanaxd.h1).
+        // Roxy Personal (Samsung). Asistente nativo, sin red y sin permisos.
         applicationId 'com.donpinol.roxypersonal'
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 3
+        versionName '0.2.0'
     }
 
     buildTypes {
         release {
             // SIN signingConfig: la APK sale SIN FIRMAR. La firma la pone solo el flujo central DonPinol-Firma.
             minifyEnabled false
-        }
-    }
-
-    // La app web (carpeta /web del repositorio) se empaqueta dentro de la APK sin copiarla.
-    sourceSets {
-        main {
-            assets.srcDirs = ['../../web']
         }
     }
 
@@ -37,5 +30,5 @@ android {
 }
 
 dependencies {
-    // Sin dependencias extra: solo Activity + WebView del sistema.
+    testImplementation 'junit:junit:4.13.2'
 }

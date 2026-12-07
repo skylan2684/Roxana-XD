@@ -1,88 +1,110 @@
 package com.donpinol.roxanaxd;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
 import android.os.Bundle;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.Locale;
-
-/**
- * Envoltorio mínimo: muestra la app web empaquetada (carpeta /web) dentro de un WebView.
- * Solo sirve archivos propios desde https://appassets.androidplatform.net/ y no abre otros sitios.
- */
+/** Pantalla nativa de Roxy Personal: escribís y Roxy responde con órdenes locales. Sin red. */
 public class MainActivity extends Activity {
-    private static final String HOST = "appassets.androidplatform.net";
-    private static final String START = "https://" + HOST + "/index.html";
+    private static final String KEY_LOG = "log";
 
-    private WebView web;
+    private TextView log;
+    private ScrollView scroll;
+    private EditText input;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
 
-        web = new WebView(this);
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);        // guarda token y mensajes solo en este teléfono
-        s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
-        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(pad, pad * 2, pad, pad);
 
-        web.setWebViewClient(new WebViewClient() {
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                if (!HOST.equals(request.getUrl().getHost())) return null; // red normal (el servidor del puente)
-                String path = request.getUrl().getPath();
-                if (path == null || path.equals("/")) path = "/index.html";
-                try {
-                    InputStream in = getAssets().open(path.substring(1));
-                    return new WebResourceResponse(mime(path), "utf-8", in);
-                } catch (IOException e) {
-                    return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
+        TextView title = new TextView(this);
+        title.setText("Roxy Personal");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(22);
+        root.addView(title);
+
+        TextView sub = new TextView(this);
+        Intent in = getIntent();
+        boolean asistente = in != null && Intent.ACTION_ASSIST.equals(in.getAction());
+        sub.setText(asistente ? "Modo asistente · sin conexión en línea" : "Sin conexión en línea · puente apagado");
+        sub.setTextColor(0xFFB9B0D8);
+        sub.setTextSize(13);
+        root.addView(sub);
+
+        scroll = new ScrollView(this);
+        log = new TextView(this);
+        log.setTextColor(Color.WHITE);
+        log.setTextSize(16);
+        log.setPadding(0, pad, 0, pad);
+        log.setText(state != null && state.getString(KEY_LOG) != null
+                ? state.getString(KEY_LOG)
+                : "Roxy: Hola. Preguntame la hora, la fecha o una cuenta, por ejemplo: ¿Cuánto es dos más tres?\n\n");
+        scroll.addView(log);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout fila = new LinearLayout(this);
+        fila.setOrientation(LinearLayout.HORIZONTAL);
+        fila.setGravity(Gravity.CENTER_VERTICAL);
+
+        input = new EditText(this);
+        input.setHint("Escribí acá");
+        input.setHintTextColor(0xFF8F86B3);
+        input.setTextColor(Color.WHITE);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        input.setSingleLine(true);
+        fila.addView(input, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button send = new Button(this);
+        send.setText("Enviar");
+        fila.addView(send);
+        root.addView(fila);
+
+        send.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { enviar(); }
+        });
+        input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_NULL) {
+                    enviar();
+                    return true;
                 }
-            }
-
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !HOST.equals(request.getUrl().getHost()); // no navegar a otros sitios
+                return false;
             }
         });
 
-        setContentView(web);
-        if (state == null) web.loadUrl(START); else web.restoreState(state);
+        setContentView(root);
     }
 
-    private static String mime(String path) {
-        String p = path.toLowerCase(Locale.ROOT);
-        if (p.endsWith(".html")) return "text/html";
-        if (p.endsWith(".js")) return "text/javascript";
-        if (p.endsWith(".css")) return "text/css";
-        if (p.endsWith(".svg")) return "image/svg+xml";
-        if (p.endsWith(".webmanifest") || p.endsWith(".json")) return "application/json";
-        return "application/octet-stream";
+    private void enviar() {
+        String q = input.getText().toString().trim();
+        if (q.isEmpty()) return;
+        log.append("Vos: " + q + "\nRoxy: " + RoxyOrders.answer(q) + "\n\n");
+        input.setText("");
+        scroll.post(new Runnable() {
+            @Override public void run() { scroll.fullScroll(View.FOCUS_DOWN); }
+        });
     }
 
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        web.saveState(out);
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (web.canGoBack()) web.goBack(); else super.onBackPressed();
-    }
-
-    @Override
-    protected void onDestroy() {
-        if (web != null) web.destroy();
-        super.onDestroy();
+        out.putString(KEY_LOG, log.getText().toString());
     }
 }
