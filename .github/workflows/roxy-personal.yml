@@ -27,7 +27,7 @@ jobs:
           fi
       - name: Pruebas unitarias y compilar APK SIN FIRMAR
         run: gradle -p android testDebugUnitTest assembleRelease --no-daemon --stacktrace
-      - name: Verificar paquete, version, ASSIST, sin permisos y que NO esta firmada
+      - name: Verificar paquete, version, ASSIST, solo micrófono y que NO esta firmada
         run: |
           set -euo pipefail
           APK=android/app/build/outputs/apk/release/app-release-unsigned.apk
@@ -35,23 +35,24 @@ jobs:
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/aapt" dump badging "$APK" | sed -n "s/^package: \(.*\)/\1/p" | tee badging.txt
           grep -q "name='com.donpinol.roxypersonal'" badging.txt
-          grep -q "versionName='0.2.0'" badging.txt
+          grep -q "versionName='0.3.0'" badging.txt
           "$BT/aapt" dump permissions "$APK" | tee permisos.txt
-          if grep -q '^uses-permission' permisos.txt; then echo "::error::La APK no debe pedir permisos"; exit 1; fi
+          [ "$(grep -c '^uses-permission' permisos.txt)" = "1" ]
+          grep -q android.permission.RECORD_AUDIO permisos.txt
           "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml | tee manifiesto.txt
           grep -q "android.intent.action.ASSIST" manifiesto.txt
           grep -q "android.service.voice.VoiceInteractionService" manifiesto.txt
-          grep -q "versionCode='3'" badging.txt
+          grep -q "versionCode='4'" badging.txt
           if "$BT/apksigner" verify "$APK" >/dev/null 2>&1; then echo "::error::La APK ya esta firmada; debe salir SIN FIRMAR"; exit 1; fi
           mkdir -p out
-          cp "$APK" out/Roxy-Personal-Samsung-v0.2.0-unsigned.apk
-          (cd out && sha256sum Roxy-Personal-Samsung-v0.2.0-unsigned.apk | tee SHA256.txt)
-      - name: Publicar pre-release SIN FIRMAR (v0.2.0; no se sobrescribe)
+          cp "$APK" out/Roxy-Personal-Samsung-v0.3.0-unsigned.apk
+          (cd out && sha256sum Roxy-Personal-Samsung-v0.3.0-unsigned.apk | tee SHA256.txt)
+      - name: Publicar pre-release SIN FIRMAR (v0.3.0; no se sobrescribe)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v0.2.0 >/dev/null 2>&1; then echo "La release v0.2.0 ya existe; no se sobrescribe."; exit 0; fi
-          gh release create v0.2.0 out/Roxy-Personal-Samsung-v0.2.0-unsigned.apk out/SHA256.txt \
+          if gh release view v0.3.0 >/dev/null 2>&1; then echo "La release v0.3.0 ya existe; no se sobrescribe."; exit 0; fi
+          gh release create v0.3.0 out/Roxy-Personal-Samsung-v0.3.0-unsigned.apk out/SHA256.txt \
             --prerelease --target "${{ github.sha }}" \
-            --title "Roxy Personal Samsung v0.2.0 (SIN FIRMAR)" \
+            --title "Roxy Personal Samsung v0.3.0 (SIN FIRMAR)" \
             --notes "APK SIN FIRMAR para la firma central DonPinol. No instalable hasta firmarla. Puente Vella apagado; sin claves."
