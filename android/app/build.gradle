@@ -4,19 +4,21 @@ plugins {
 
 android {
     namespace 'com.donpinol.roxanaxd'
+
     compileSdk 34
 
     defaultConfig {
-        // Paquete SEPARADO de cualquier versión real: es una APK de prueba (H1).
-        applicationId 'com.donpinol.roxanaxd.h1'
+        // Roxy Personal (Samsung). Paquete propio, distinto de la APK de prueba H1 (com.donpinol.roxanaxd.h1).
+        applicationId 'com.donpinol.roxypersonal'
         minSdk 24
         targetSdk 34
         versionCode 1
-        versionName '0.1.0-h1'
+        versionName '0.1.0'
     }
 
     buildTypes {
         release {
+            // SIN signingConfig: la APK sale SIN FIRMAR. La firma la pone solo el flujo central DonPinol-Firma.
             minifyEnabled false
         }
     }

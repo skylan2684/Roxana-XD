@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Único permiso: Internet, para hablar con el servidor del puente. -->
+    <!-- Unico permiso: Internet, para hablar con el servidor del puente. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="ROXANA XD (prueba)"
+        android:label="Roxy Personal"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
 
