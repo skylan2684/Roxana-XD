@@ -41,7 +41,7 @@ jobs:
           "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml | tee manifiesto.txt
           grep -q "android.intent.action.ASSIST" manifiesto.txt
           grep -q "android.service.voice.VoiceInteractionService" manifiesto.txt
-          grep -q "versionCode.*=3" manifiesto.txt
+          grep -q "versionCode='3'" badging.txt
           if "$BT/apksigner" verify "$APK" >/dev/null 2>&1; then echo "::error::La APK ya esta firmada; debe salir SIN FIRMAR"; exit 1; fi
           mkdir -p out
           cp "$APK" out/Roxy-Personal-Samsung-v0.2.0-unsigned.apk
