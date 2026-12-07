@@ -110,7 +110,7 @@ export function createVellaHandler({
         log({ ev: "vella_answer", duplicate: r.duplicate }); send(res, 200, r); return true;
       }
       if ((req.method === "POST" || req.method === "GET") && p === "/api/vella/maintain") {
-        need("maintenance", "agent");
+        need("maintenance"); // solo la credencial de mantenimiento: la de Vella NO sirve aqui
         await queue.purge();
         const r = (await recoverSafely(true)) || { recovered: 0, due: 0, woken: 0 };
         log({ ev: "vella_maintain", ...r }); send(res, 200, r); return true;
